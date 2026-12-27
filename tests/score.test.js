@@ -1,8 +1,8 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-require('../score.js');
-require('../waterfall.js');
-require('../player.js');
+require('../src/score.js');
+require('../src/waterfall.js');
+require('../src/player.js');
 
 function note(pitch, track, start = 0, end = 1, soundEnd = end, channel = 0) {
   return { pitch, track, start, end, soundEnd, channel, velocity: 0.6 };

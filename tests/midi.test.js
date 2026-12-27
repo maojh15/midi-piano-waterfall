@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-require('../midi.js');
+require('../src/midi.js');
 
 const { parse } = globalThis.PianoMidi;
 const end = [0, 0xff, 0x2f, 0];

@@ -29,15 +29,25 @@
 
 自动分手优先识别轨道名中的 LH、RH、Left、Right、左手和右手。没有标注时，如果存在两条演奏轨或两个通道，按平均音高区分。其余情况按中央 C 分开。根据音高推断时可能出现误判，可以在画面设置里交换左右手或改用中央 C 分界。
 
+## 目录结构
+
+```text
+index.html          源码版入口页面
+src/                页面脚本、样式和字形数据
+scripts/build.cjs   单文件打包脚本
+tests/              Node 测试
+output/             打包产物与导出的视频（不纳入版本库）
+```
+
 ## 开发
 
 直接打开 `index.html` 可以运行源码版。修改源码后，用 Node.js 在本目录执行以下命令测试并重新打包单文件版。
 
 ```sh
 node --test
-node build.cjs
+node scripts/build.cjs
 ```
 
 打包仅写入 `output/PianoStream.html`，不会嵌入导入过的 MIDI 或已导出的视频。
 
-谱面使用的矢量字形由 Bravura 提取，来源为 `@vexflow-fonts/bravura` 1.0.2。字形的版权声明和 SIL Open Font License 1.1 全文收录在 `symbols.js` 和打包后的 HTML 中。
+谱面使用的矢量字形由 Bravura 提取，来源为 `@vexflow-fonts/bravura` 1.0.2。字形的版权声明和 SIL Open Font License 1.1 全文收录在 `src/symbols.js` 和打包后的 HTML 中。

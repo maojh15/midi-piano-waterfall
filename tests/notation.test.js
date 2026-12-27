@@ -1,7 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-require('../score.js');
-require('../notation.js');
+require('../src/score.js');
+require('../src/notation.js');
 
 function note(pitch, start, end, track = 1) {
   return {pitch, track, channel: track, velocity: 0.7, start, end, soundEnd: end};
