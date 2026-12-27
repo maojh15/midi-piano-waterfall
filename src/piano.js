@@ -174,6 +174,15 @@
       if (!this.bus) return;
       const now = this.context.currentTime;
       const { master, sources } = this.bus;
+      // A frozen audio clock cannot run a fade; disconnect it instead of leaking on resume.
+      if (this.context.state !== 'running') {
+        master.gain.cancelScheduledValues(now);
+        master.gain.setValueAtTime(0, now);
+        for (const source of sources.keys()) source.stop(now);
+        master.disconnect();
+        this.bus = null;
+        return;
+      }
       master.gain.setValueAtTime(1, now);
       master.gain.linearRampToValueAtTime(0, now + 0.015);
       // Cancel pending attacks immediately, fade only already sounding notes.

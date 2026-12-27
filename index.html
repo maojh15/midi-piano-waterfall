@@ -61,11 +61,12 @@
       <svg class="icon"><use href="#i-song"/></svg>
       <strong id="name">琶音练习曲</strong>
       <span id="demo">示例</span>
+      <span id="mode" title="音频、力度和踏板来自 MIDI；谱面节奏和下落音符时值来自 MusicXML" hidden>MIDI 演奏 · 琴谱显示</span>
     </div>
     <nav>
-      <input id="file" type="file" accept=".mid,.midi,audio/midi,audio/x-midi" hidden>
-      <button id="open" class="primary" title="打开或拖入 .mid / .midi 文件" aria-label="导入 MIDI">
-        <svg class="icon"><use href="#i-folder"/></svg><span>导入 MIDI</span>
+      <input id="file" type="file" accept=".mid,.midi,.musicxml,.xml,.pdf,audio/midi,audio/x-midi,application/vnd.recordare.musicxml+xml,application/pdf" multiple hidden>
+      <button id="open" class="primary" title="可多选或拖入 MIDI + MusicXML：MIDI 发声，琴谱显示；PDF 需先本地识别" aria-label="导入 MIDI 或 MusicXML 琴谱，可成对选择">
+        <svg class="icon"><use href="#i-folder"/></svg><span>导入 MIDI / 琴谱</span>
       </button>
       <button id="export" class="secondary" title="导出 MP4 视频" aria-label="导出视频">
         <svg class="icon"><use href="#i-download"/></svg><span>导出视频</span>
@@ -167,9 +168,10 @@
     </section>
     <section id="failed" hidden><p id="reason" role="alert"></p></section>
   </dialog>
-  <div id="drop" hidden><svg class="icon"><use href="#i-folder"/></svg>松开以导入 MIDI</div>
+  <div id="drop" hidden><svg class="icon"><use href="#i-folder"/></svg>可成对导入 MIDI + MusicXML</div>
   <div id="toast" role="status" hidden></div>
   <script src="src/midi.js"></script>
+  <script src="src/musicxml.js"></script>
   <script src="src/score.js"></script>
   <script src="src/piano.js"></script>
   <script src="src/symbols.js"></script>

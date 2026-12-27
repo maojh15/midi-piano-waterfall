@@ -222,6 +222,7 @@
 
     draw(score, time) {
       const {ctx, w, options, unit, line, keys} = this;
+      const renderScore = score.visualScore || score;
       const pixelsPerSec = line * options.fall / 5.2;
       const horizon = time + line / pixelsPerSec;
       const active = new Map(), lit = [], blackNotes = [];
@@ -230,7 +231,7 @@
       ctx.beginPath();
       ctx.rect(0, 0, w, line);
       ctx.clip();
-      const notes = score.notes;
+      const notes = renderScore.notes;
       for (let i = Score.firstSounding(notes,time - 0.7); i < notes.length; i++) {
         const n = notes[i];
         if (n.start > horizon) break;
@@ -267,8 +268,8 @@
       for (const n of lit) this.impact(keys[n.pitch], n, time);
       ctx.globalCompositeOperation = 'source-over';
       if (options.staff) {
-        if (this.staff?.score !== score || this.staffSplit !== options.split) {
-          this.staff = new Staff(score);
+        if (this.staff?.score !== renderScore || this.staffSplit !== options.split) {
+          this.staff = new Staff(renderScore);
           this.staffSplit = options.split;
         }
         this.staff.draw(ctx,w,this.h,time,options,this.colors);
