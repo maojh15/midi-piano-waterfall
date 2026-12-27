@@ -5,6 +5,9 @@
     staff: true, transparency: 22, split: 'auto' };
   const flow = new Waterfall($('roll'), options);
   const player = new Player(Score.prepare(Score.exercise()), options, update);
+  player.onAudioInterruption = state => notify(state === 'closed' ?
+    '音频会话已关闭，请再按播放重建，无需刷新页面。' :
+    '浏览器暂停了音频，请再按播放继续，无需刷新页面。', 6500);
   let keyboardNavigation = false;
   const formatTime = seconds => [Math.floor(seconds/60), Math.floor(seconds%60)]
     .map(n => String(n).padStart(2, '0')).join(':');
@@ -21,11 +24,12 @@
     range.style.setProperty('--stop', percent + '%');
   }
   let toastTimer;
-  function notify(message) {
+  function notify(message, duration = 3300) {
     clearTimeout(toastTimer);
     $('toast').textContent = message;
+    $('toast').title = message;
     $('toast').hidden = false;
-    toastTimer = setTimeout(() => $('toast').hidden = true, 3300);
+    toastTimer = setTimeout(() => $('toast').hidden = true, duration);
   }
 
   let raf = 0;
@@ -68,18 +72,37 @@
   }
   new ResizeObserver(resize).observe($('roll'));
   window.addEventListener('resize', resize);
+  let pausedByVisibility = false;
+  function pauseForBackground() {
+    if (player.playing || player.resumeTask) {
+      pausedByVisibility = true;
+      player.pause();
+    }
+  }
+  function foregroundUpdate() {
+    if (document.hidden) return;
+    update();
+    if (pausedByVisibility) notify('页面进入后台时已暂停，按播放继续。');
+    pausedByVisibility = false;
+  }
   document.addEventListener('visibilitychange', () => {
-    if (player.playing) player.schedule();
+    if (document.hidden) pauseForBackground();
+    else foregroundUpdate();
   });
+  window.addEventListener('pagehide', pauseForBackground);
+  window.addEventListener('pageshow', foregroundUpdate);
 
   function splitHands() {
     const mode = $('split').value;
     options.split = mode;
-    for (const n of player.score.notes) {
-      n.hand = mode === 'middle' ? Number(n.pitch >= 60) :
-        mode === 'swap' ? 1 - n.autoHand : n.autoHand;
+    const scores = [player.score, player.score.visualScore].filter(Boolean);
+    for (const score of scores) {
+      for (const n of score.notes) {
+        n.hand = mode === 'middle' ? Number(n.pitch >= 60) :
+          mode === 'swap' ? 1 - n.autoHand : n.autoHand;
+      }
     }
-    const used = [0,1].map(i => player.score.notes.some(n => n.hand === i));
+    const used = [0,1].map(i => scores.some(score => score.notes.some(n => n.hand === i)));
     options.hands = [...used];
     ['left','right'].forEach((id, i) => {
       $(id).disabled = !used[i];
@@ -98,33 +121,66 @@
   });
 
   let loadId = 0;
-  async function load(file) {
-    if (!file || $('movie').open) return;
+  async function readScore(file, paired) {
+    const data = await file.arrayBuffer();
+    const bytes = new Uint8Array(data);
+    const magic = String.fromCharCode(...bytes.subarray(0, 4));
+    const isMidi = magic === 'MThd';
+    return {
+      file, kind: isMidi ? 'midi' : 'musicxml',
+      notation: isMidi ? PianoMidi.parse(data) : PianoMusicXML.parse(data, {autoPedal: !paired}),
+    };
+  }
+  async function load(selection) {
+    const files = Array.from(selection || []);
+    if (!files.length || $('movie').open) return;
     const id = ++loadId;
     try {
-      if (file.size > 64*1024*1024) throw new Error('文件超过 64 MB，请分段后再导入。');
-      const data = await file.arrayBuffer();
+      if (files.length > 2) throw new Error('一次请选择一个文件，或成对选择一个 MIDI 和一个 MusicXML。');
+      if (files.some(file => !file.size)) throw new Error('不能导入空文件。');
+      if (files.some(file => file.size > 64*1024*1024)) throw new Error('单个文件不能超过 64 MB，请分段后再导入。');
+      if (files.reduce((total, file) => total + file.size, 0) > 128*1024*1024) throw new Error('一次导入的文件总量不能超过 128 MB。');
+      const sources = await Promise.all(files.map(file => readScore(file, files.length === 2)));
       if (id !== loadId) return;
-      const score = Score.prepare(PianoMidi.parse(data));
+      const paired = sources.length === 2;
+      let score, title, warnings, titleText;
+      if (paired) {
+        if (sources[0].kind === sources[1].kind) throw new Error('配套导入需要一个 MIDI 和一个 MusicXML，不能选择两个同类型文件。');
+        const audio = sources.find(source => source.kind === 'midi');
+        const written = sources.find(source => source.kind === 'musicxml');
+        score = Score.pair(Score.prepare(audio.notation), Score.prepare(written.notation));
+        title = written.notation.title || audio.file.name.replace(/\.midi?$/i, '') || '未命名乐曲';
+        titleText = audio.file.name + '（音频）+ ' + written.file.name + '（谱面）';
+        warnings = ['双文件模式：MIDI 负责音频、力度和踏板，MusicXML 负责谱面节奏与下落音符长度',
+          ...(written.notation.warnings || []).filter(warning => !/装饰音|琶音|延音记号|踏板/.test(warning))];
+      } else {
+        const source = sources[0];
+        score = Score.prepare(source.notation);
+        title = source.notation.title || source.file.name.replace(/\.(midi?|musicxml|xml)$/i, '') || '未命名乐曲';
+        titleText = source.file.name;
+        warnings = [...(source.notation.warnings || [])];
+      }
+      if (id !== loadId || $('movie').open) return;
       player.pause();
       player.score = score;
       player.seek(0);
       $('split').value = 'auto';
       splitHands();
-      const title = file.name.replace(/\.midi?$/i, '') || '未命名乐曲';
       $('name').textContent = title;
-      $('name').title = file.name;
+      $('name').title = titleText;
       $('demo').hidden = true;
+      $('mode').hidden = !paired;
       document.title = title + ' · PianoStream';
-      if (score.skipped) notify('已忽略 ' + score.skipped + ' 个打击乐或超出 88 键范围的音符');
+      if (score.skipped) warnings.unshift('已忽略 ' + score.skipped + ' 个打击乐或超出 88 键范围的音符');
+      if (warnings.length) notify(warnings.join('；') + '。', 5000 + warnings.length * 1500);
       else $('toast').hidden = true;
     } catch (error) {
-      notify(error.message || 'MIDI 文件读取失败');
+      if (id === loadId) notify(error.message || '乐谱文件读取失败', 8000);
     }
   }
   $('open').onclick = () => $('file').click();
   $('file').onchange = () => {
-    load($('file').files[0]);
+    load($('file').files);
     $('file').value = '';
   };
   window.addEventListener('dragover', e => {
@@ -140,15 +196,14 @@
   window.addEventListener('drop', e => {
     e.preventDefault();
     $('drop').hidden = true;
-    load(e.dataTransfer.files[0]);
+    load(e.dataTransfer.files);
   });
 
   async function togglePlay() {
     if (player.playing) return player.pause();
     try { await player.play(); }
-    catch {
-      player.pause();
-      notify('无法启动音频，请允许浏览器播放声音后重试。');
+    catch (error) {
+      notify(error.message || '无法启动音频，请允许浏览器播放声音后重试。');
     }
   }
   $('play').onclick = togglePlay;

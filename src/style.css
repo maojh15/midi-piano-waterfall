@@ -99,7 +99,7 @@ h1 {
 }
 .song .icon { width: 18px; color: var(--muted) }
 .song strong { font-size: 15px; font-weight: 550; overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
-#demo { font-size: 11px; color: #b6b7bd; border-radius: 5px; background: #ffffff0d; padding: 2px 6px; white-space: nowrap }
+#demo, #mode { font-size: 11px; color: #b6b7bd; border-radius: 5px; background: #ffffff0d; padding: 2px 6px; white-space: nowrap }
 nav, .view { justify-self: end; gap: 12px }
 main { position: relative; min-height: 0; overflow: hidden }
 canvas { display: block; position: absolute; width: 100%; height: 100%; touch-action: manipulation }

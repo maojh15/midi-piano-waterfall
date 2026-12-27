@@ -7,6 +7,9 @@
       this.options = options;
       this.onChange = onChange;
       this.playing = this.repeat = false;
+    this.operation = 0;
+    this.resumeTask = null;
+    this.stateContext = null;
       this.start = 0;
       this.volume = 0.85;
       this.rate = 1;
@@ -23,25 +26,65 @@
       if (this.context) this.output.gain.setTargetAtTime(volume, this.context.currentTime, 0.01);
     }
 
-    async play() {
-      if (this.playing) return;
-      if (!this.context) {
+    ensureContext() {
+      if (!this.context || this.context.state === 'closed') {
         this.context = new AudioContext({ latencyHint: 'interactive' });
         this.output = this.context.createGain();
         this.output.gain.value = this.volume;
         this.output.connect(this.context.destination);
         this.piano = new Piano(this.context, this.output);
       }
-      const resuming = this.context.resume();
-      this.playing = true;
-      if (this.start >= this.score.duration) this.start = 0;
-      this.restart(0.1);
-      this.timer = setInterval(() => this.schedule(), 40);
-      this.onChange();
-      await resuming;
+      if (this.stateContext !== this.context) {
+        const context = this.context;
+        this.stateContext = context;
+        const listener = () => {
+          if (context !== this.stateContext || !this.playing || context.state === 'running') return;
+          this.pause();
+          this.onAudioInterruption?.(context.state);
+        };
+        if (context.addEventListener) context.addEventListener('statechange', listener);
+        else context.onstatechange = listener;
+      }
+      return this.context;
+    }
+
+    resumeContext(context) {
+      if (this.resumeTask) return this.resumeTask;
+      let resuming;
+      try { resuming = context.state === 'running' ? Promise.resolve() : context.resume(); }
+      catch (error) { resuming = Promise.reject(error); }
+      const task = Promise.resolve(resuming).then(() => {
+        if (context.state !== 'running') throw new Error('浏览器未能恢复音频输出。');
+      }).finally(() => {
+        if (this.resumeTask === task) this.resumeTask = null;
+      });
+      this.resumeTask = task;
+      return task;
+    }
+
+    async play() {
+      if (this.playing && this.context?.state === 'running') return true;
+      if (this.playing) this.pause();
+      const operation = ++this.operation;
+      try {
+        const context = this.ensureContext();
+        await this.resumeContext(context);
+        if (operation !== this.operation || context !== this.context) return false;
+        if (this.start >= this.score.duration) this.start = 0;
+        this.playing = true;
+        this.restart(0.1);
+        this.timer = setInterval(() => this.schedule(), 40);
+        this.onChange();
+        return true;
+      } catch (error) {
+        if (operation !== this.operation) return false;
+        this.pause();
+        throw error;
+      }
     }
 
     restart(delay = 0.045) {
+      clearInterval(this.timer);
       this.piano.stop();
       this.anchor = this.context.currentTime + delay;
       this.next = Score.firstSounding(this.score.notes, this.start);
@@ -50,13 +93,14 @@
 
     // Only the audio clock advances the song. Drawing can skip frames without drift.
     schedule() {
+      if (!this.playing || (this.context?.state && this.context.state !== 'running') || document.hidden) return;
       const now = this.time;
       if (now >= this.score.duration) {
         if (this.repeat) this.seek(0);
         else this.pause(true);
         return;
       }
-      const horizon = now + (document.hidden ? 2 : 0.35) * this.rate;
+      const horizon = now + 0.35 * this.rate;
       const {notes} = this.score;
       while (this.next < notes.length && notes[this.next].start <= horizon) {
         const n = notes[this.next++];
@@ -69,6 +113,8 @@
 
     pause(leaveTail = false) {
       this.start = this.time;
+      this.operation++;
+      this.resumeTask = null;
       this.playing = false;
       clearInterval(this.timer);
       if (!leaveTail) this.piano?.stop();
@@ -124,7 +170,8 @@
   }
 
   async function exportMovie({ score, options, rate, width, progress, signal }) {
-    const lead = Math.max(0, 1.8 - score.notes[0].start / rate);
+    const firstStart = Math.min(score.notes[0].start, score.visualScore?.notes[0]?.start ?? Infinity);
+    const lead = Math.max(0, 1.8 - firstStart / rate);
     const audioBuffer = await renderAudio(score, options, rate, lead, progress.audio, signal);
     const canvas = document.createElement('canvas');
     canvas.width = width;
@@ -136,6 +183,7 @@
     });
   }
 
+  Player.renderAudio = renderAudio;
   globalThis.Player = Player;
   globalThis.exportMovie = exportMovie;
 })();

@@ -128,7 +128,8 @@
         beat: beatAt(n.start), endBeat: beatAt(end),
       };
     }
-    return { notes, tempos, meters, keys, beatAt, timeAt, duration, skipped: midi.notes.length - notes.length };
+    return { notes, tempos, meters, keys, beatAt, timeAt, duration, skipped: midi.notes.length - notes.length,
+      timeDivision: midi.division };
   }
 
   // Prefix maximum end times keep sustained notes in range after a seek.
@@ -142,9 +143,77 @@
     return a;
   }
 
+  // Pairing preserves MIDI timing/sound fields and attaches an independent written-time view.
+  // XML staff assignment resolves heuristic hand disagreements; two tempo maps are never merged.
+  function pair(playback, written) {
+    if (playback.timeDivision & 0x8000) {
+      throw new Error('SMPTE 时间格式的 MIDI 缺少可配对的书面拍网格，请另导出 PPQN MIDI。');
+    }
+    if (playback.notes.length !== written.notes.length) {
+      throw new Error('MIDI 与 MusicXML 的可播放音符数量不同，请选择同一曲子的同一版本。');
+    }
+    const audio = new Map();
+    playback.notes.forEach((note, index) => {
+      if (!audio.has(note.pitch)) audio.set(note.pitch, []);
+      audio.get(note.pitch).push({note, index});
+    });
+    const used = new Map();
+    const residuals = [];
+    const links = new Map();
+    for (const note of written.notes) {
+      const group = audio.get(note.pitch);
+      const index = used.get(note.pitch) || 0;
+      if (!group || index >= group.length) {
+        throw new Error('MIDI 与 MusicXML 的音高集合或顺序不一致，未进行配对。');
+      }
+      links.set(note, group[index]);
+      residuals.push(group[index].note.beat - note.beat);
+      used.set(note.pitch, index + 1);
+    }
+    const absolute = residuals.map(Math.abs).sort((a, b) => a - b);
+    const signed = [...residuals].sort((a, b) => a - b);
+    const middle = Math.floor(signed.length / 2);
+    const median = signed.length % 2 ? signed[middle] : (signed[middle - 1] + signed[middle]) / 2;
+    const p95 = absolute[Math.max(0, Math.ceil(absolute.length * 0.95) - 1)];
+    const medianAbsolute = absolute[Math.floor((absolute.length - 1) / 2)];
+    const largest = absolute.at(-1);
+    if (medianAbsolute > 0.125 || p95 > 0.5 || largest > 0.75) {
+      throw new Error(`两份文件的起音节拍差异过大，可能有前置计数、反复或版本差异，请重新从同一版本导出（中位数 ${median.toFixed(3)} 拍，95% ${p95.toFixed(3)} 拍，最大 ${largest.toFixed(3)} 拍）。`);
+    }
+
+    const audioNotes = playback.notes.map(note => ({...note}));
+    for (const [note, link] of links) {
+      // Staff assignment is more authoritative than a single-channel MIDI hand guess.
+      audioNotes[link.index].autoHand = note.autoHand;
+      audioNotes[link.index].hand = note.hand;
+    }
+    const visualNotes = written.notes.map((note, index) => {
+      const link = links.get(note);
+      const start = playback.timeAt(note.beat);
+      const end = Math.max(start + 0.04, playback.timeAt(note.endBeat));
+      return {...note, start, end, soundEnd: end, order: index, audioIndex: link.index, velocity: link.note.velocity};
+    }).sort((a, b) => a.start - b.start || a.order - b.order);
+    let lastEnd = 0;
+    for (const note of visualNotes) {
+      lastEnd = Math.max(lastEnd, note.end);
+      note.lastEnd = lastEnd;
+      delete note.order;
+    }
+    const project = change => ({...change, time: playback.timeAt(change.beat)});
+    const duration = visualNotes.reduce((end, note) => Math.max(end, note.end), 0);
+    if (duration - playback.duration > Math.max(2, playback.duration * 0.05)) {
+      throw new Error('MusicXML 的书面结尾明显晚于 MIDI，可能不是同一版本，未进行配对。');
+    }
+    const visualScore = {
+      notes: visualNotes, tempos: playback.tempos, meters: written.meters.map(project), keys: written.keys.map(project),
+      beatAt: playback.beatAt, timeAt: playback.timeAt, duration, skipped: written.skipped,
+    };
+    return {...playback, notes: audioNotes, visualScore};
+  }
+
   function tempoAt(tempos, time) {
     return segmentAt(tempos, 'time', time).bpm;
   }
 
-  globalThis.Score = { exercise, prepare, firstSounding, tempoAt };
+  globalThis.Score = { exercise, prepare, pair, firstSounding, tempoAt };
 })();

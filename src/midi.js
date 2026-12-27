@@ -242,7 +242,7 @@
       const data = new Reader(bytes.subarray(start, start + length));
       endTick = Math.max(endTick, readTrack(data, track++, events, trackNames));
     }
-    return { format, trackCount, trackNames, ...timeEvents(events, endTick, division) };
+    return { format, trackCount, trackNames, division, ...timeEvents(events, endTick, division) };
   }
 
   globalThis.PianoMidi = { parse };
